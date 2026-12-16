@@ -1,5 +1,7 @@
 #include <ecs/registry.h>
 
+#include "mem/list.h"
+#include "mem/map.h"
 #include <mem/array.h>
 
 // vi :170
@@ -13,27 +15,15 @@
 #define MaxEntities 65355
 
 typedef struct {
-  Component id;
-  char *name;
-} ComponentID;
-
-typedef struct {
-  void *list;
-  size_t size;
-  void (*dtor)(void *);
-  Component alloc;
-} ComponentData;
-
-typedef struct {
-  System *list;
-  EcsID size;
-  EcsID alloc;
-} PhaseSystem;
-
-typedef struct {
   char *name;
   Signature mask;
 } Layer;
+
+struct Archetype {
+  Signature signature;
+  List **components;
+  List *entities;
+};
 
 struct Registry {
   EntityData *entities; // EntityData - GameObjects
@@ -44,12 +34,13 @@ struct Registry {
   Entity free_count;
   Entity free_alloc;
 
-  ComponentData *components; // Component matrix
-  ComponentID *search;       // Component tree search (id+name)
-  Component comp_count;
-  Component comp_alloc;
+  struct {
+    Map *byName;
+    List *byId;
+  } components;
 
-  PhaseSystem *systems; // Systems with phases
+  Map *archetypes;
+  List *systems[EcsTotalPhases];
 
   Layer *layers; // Layer stack (order + collision)
   EcsID layer_count;
@@ -61,24 +52,37 @@ struct Registry {
 // ###### //
 
 void EcsLogStatus(ECS *ecs) {
-  printf("ECS Registry: {\n  Entity: {\n");
-  printf("    Alive: %u (alloc:%u)\n", ecs->entity_count, ecs->entity_alloc);
-  printf("    Free: %u (alloc:%u)\n", ecs->free_count, ecs->free_alloc);
-  printf("  },\n  Components: {\n");
-  printf("    List: %u (alloc:%u) [\n", ecs->comp_count, ecs->comp_alloc);
-  for (Component i = 0; i < ecs->comp_count; i++)
-    printf("      {id: %u, name: %s},\n", ecs->search[i].id,
-           ecs->search[i].name);
-  printf("    ],\n  },\n  Systems: {\n    List: %d [\n", EcsTotalPhases);
-  for (int i = 0; i < EcsTotalPhases; i++)
-    printf("      {phase: %d, count: %u, alloc: %u},\n", i,
-           ecs->systems[i].size, ecs->systems[i].alloc);
-  printf("    ],\n  },\n  Layers: len:%u (alloc:%u) [\n", ecs->layer_count,
-         ecs->layer_alloc);
-  for (EcsID i = 0; i < ecs->layer_count; i++)
-    printf("      {name: %s, mask: %lb},\n", ecs->layers[i].name,
-           ecs->layers[i].mask);
-  printf("    ],\n  },\n}\n");
+  printf(" ¬-¬-¬- ECS STATUS ¬-¬-¬- \n\n");
+  // Entities
+  printf(" ¬-¬- ENTITIES ¬-¬- \n");
+  printf("[ENTITY] Alive: %u (alloc: %u)\n", ecs->entity_count, ecs->entity_alloc);
+  printf("[ENTITY] Free: %u (alloc: %u)\n", ecs->free_count, ecs->free_alloc);
+  printf("\n");
+  // Components
+  printf(" ¬-¬- COMPONENTS ¬-¬- \n");
+  for (uint16_t i = 0; i < ListCount(ecs->components.byId); i++) {
+    Component *c = ListGet(ecs->components.byId, i);
+    printf("[COMPONENT] Size: %2zu | Name: %s\n", c->size, c->name);
+    if (c->dtor)
+      printf("          - dtor: %p\n", (void *)c->dtor);
+  }
+  printf("\n");
+  // Systems
+  printf(" ¬-¬- SYSTEMS ¬-¬- \n");
+  for (int i = 0; i < EcsTotalPhases; i++) {
+    for (int si = 0; si < ListCount(ecs->systems[i]); si++) {
+      System *s = ListGet(ecs->systems[i], si);
+      printf("[SYSTEM] signature: %lb\n", s->mask);
+    }
+  }
+  printf("\n");
+  // Layers
+  printf(" ¬-¬- LAYERS ¬-¬- \n");
+  printf("[LAYER] Count: %u | Alloc: %u\n", ecs->layer_count, ecs->layer_alloc);
+  for (EcsID i = 0; i < ecs->layer_count; i++) {
+    printf("[LAYER] Name: %s | Mask: %lb\n", ecs->layers[i].name, ecs->layers[i].mask);
+  }
+  printf("\n");
 }
 
 // ############# //
@@ -115,38 +119,34 @@ static void EcsFreeEntities(ECS *ecs) {
 }
 
 static void EcsInitComponents(ECS *ecs) {
-  ecs->components = NULL;
-  ecs->search = NULL;
-  ecs->comp_alloc = 0;
-  ecs->comp_count = 0;
+  ecs->components.byName = MapInit(StringHash, StringEquals);
+  ecs->components.byId = ListInit(sizeof(Component));
 }
 
-void EcsFreeComponents(ECS *ecs) {
-  while (ecs->comp_count > 0) {
-    Component id = ecs->comp_count - 1;
-    for (Entity e = 0; e < ecs->components[id].alloc && e < ecs->entity_count;
-         ++e)
-      EcsRemoveComponent(ecs, e, id);
-
-    free(ecs->components[id].list);
-    ecs->components[id].list = NULL;
-    ecs->comp_count--;
-  }
-  free(ecs->components);
-  free(ecs->search);
-  ecs->components = NULL;
-  ecs->comp_alloc = 0;
+static void EcsFreeComponents(ECS *ecs) {
+  MapFree(ecs->components.byName);
+  ListFree(ecs->components.byId);
 }
+
+static uint64_t SignatureHash(const void *key) { return *(Signature *)key; }
+static bool SignatureEquals(const void *a, const void *b) {
+  return *(Signature *)a - *(Signature *)b == 0;
+}
+
+static void EcsInitArchetypes(ECS *ecs) {
+  ecs->archetypes = MapInit(SignatureHash, SignatureEquals);
+}
+
+static void EcsFreeArchetypes(ECS *ecs) { MapFree(ecs->archetypes); }
 
 static void EcsInitSystems(ECS *ecs) {
-  ecs->systems = calloc(EcsTotalPhases, sizeof(PhaseSystem));
+  for (int i = 0; i < EcsTotalPhases; i++)
+    ecs->systems[i] = ListInit(sizeof(System));
 }
 
 void EcsFreeSystems(ECS *ecs) {
   for (int i = 0; i < EcsTotalPhases; i++)
-    free(ecs->systems[i].list);
-  free(ecs->systems);
-  ecs->systems = NULL;
+    ListFree(ecs->systems[i]);
 }
 
 // ########## //
@@ -157,12 +157,14 @@ ECS *EcsRegistry(void) {
   ECS *ecs = malloc(sizeof(ECS));
   EcsInitEntities(ecs);
   EcsInitComponents(ecs);
+  EcsInitArchetypes(ecs);
   EcsInitSystems(ecs);
   return ecs;
 }
 
 void EcsFree(ECS *ecs) {
   EcsFreeSystems(ecs);
+  EcsFreeArchetypes(ecs);
   EcsFreeComponents(ecs);
   EcsFreeEntities(ecs);
   free(ecs);
@@ -172,6 +174,29 @@ void EcsFree(ECS *ecs) {
 // ######## //
 //  ENTITY  //
 // ######## //
+
+Archetype *EcsGetOrCreateArchetype(ECS *ecs, Signature signature) {
+  Archetype *src = MapGet(ecs->archetypes, &signature);
+  if (src != NULL)
+    return src;
+
+  uint16_t ncomp = __builtin_popcountll(signature);
+  src = malloc(sizeof(Archetype));
+  src->signature = signature;
+  src->components = calloc(ncomp, sizeof(List *));
+  Signature s = signature;
+  while (s) {
+    uint16_t id = __builtin_ctzll(s);
+    s &= s - 1;
+    uint16_t index = __builtin_popcountll(signature & ((1ULL << id) - 1ULL));
+    Component *c = ListGet(ecs->components.byId, id);
+    src->components[index] = ListInit(c->size);
+  }
+  src->entities = ListInit(sizeof(Entity));
+
+  MapPut(ecs->archetypes, &src->signature, src);
+  return src;
+}
 
 Entity EcsEntity(ECS *ecs, char *tag) {
   Entity e;
@@ -183,9 +208,11 @@ Entity EcsEntity(ECS *ecs, char *tag) {
     e = ecs->entity_count++;
   }
   assert(e < MaxEntities && "Exceeded maximum number of entities");
-  EntityData ed = {0, true, true, tag, 0};
-  Entity alloc = MemPushBack((void **)&ecs->entities, ecs->entity_alloc, e, &ed,
-                             sizeof(EntityData));
+  Archetype *src = EcsGetOrCreateArchetype(ecs, 0);
+  EntityData ed = {tag, true, true, 0, {src, ListCount(src->entities)}};
+  ListPush(src->entities, &e);
+  Entity alloc =
+      MemPushBack((void **)&ecs->entities, ecs->entity_alloc, e, &ed, sizeof(EntityData));
   // if (alloc == 0) // this should never happend
   //   return InvalidID;
   ecs->entity_alloc = alloc;
@@ -200,9 +227,25 @@ bool EcsEntityIsAlive(ECS *ecs, Entity e) {
 }
 
 void EcsEntityFree(ECS *ecs, Entity e) {
-  // Remove all components with proper cleanup
-  for (Component c = 0; c < ecs->comp_count; c++)
-    EcsRemoveComponent(ecs, e, c);
+  Archetype *src = ecs->entities[e].location.archetype;
+  uint16_t index = ecs->entities[e].location.index;
+  Signature s = src->signature;
+  while (s) {
+    uint16_t id = __builtin_ctzll(s);
+    s &= s - 1;
+    uint16_t srcc = __builtin_popcountll(src->signature & ((1ULL << id) - 1ULL));
+    Component *c = ListGet(ecs->components.byId, id);
+    void *data = ListGet(src->components[srcc], index);
+    if (c->dtor)
+      c->dtor(data);
+    ListPop(src->components[srcc], index);
+  }
+  ListPop(src->entities, index);
+  if (index < ListCount(src->entities)) {
+    Entity moved = *(Entity *)ListGet(src->entities, index);
+    EntityData *med = &ecs->entities[moved];
+    med->location.index = index;
+  }
   ecs->entities[e] = (EntityData){0};
 
   // if (ecs->free_count < MaxEntities) {
@@ -275,138 +318,180 @@ bool EntityIsVisible(ECS *ecs, Entity e) {
 //  COMPONENT  //
 // ########### //
 
-int comp(const void *a, const void *b) {
-  return strcmp(((ComponentID *)a)->name, ((ComponentID *)b)->name);
-}
-
-Component EcsComponent(ECS *ecs, char *name, size_t size,
-                       void (*dtor)(void *)) {
+Component *EcsComponent(ECS *ecs, char *name, size_t size, void (*dtor)(void *)) {
   // maximum number of components for signatures
-  if (ecs->comp_count >= 64)
-    return InvalidID;
-
-  Component id = ecs->comp_count;
-  Component count = ecs->comp_count;
-  Component alloc = ecs->comp_alloc;
-
-  ComponentData component = {NULL, size, dtor, 0};
-  ComponentID compid = {id, name};
-
-  MemPushBack((void **)&ecs->components, alloc, count, &component,
-              sizeof(ComponentData));
-  alloc = MemPushBack((void **)&ecs->search, alloc, count, &compid,
-                      sizeof(ComponentID));
-
-  ecs->comp_alloc = alloc;
-  ecs->comp_count++;
-
-  qsort(ecs->search, ecs->comp_count, sizeof(ComponentID), comp);
-  return id;
-}
-
-void EcsAddComponent(ECS *ecs, Entity e, Component id, void *data) {
-  assert(e < MaxEntities && "Invalid entity");
-  assert(id < 64 && "Invalid component");
-  assert(e < ecs->entity_count && "Entity does not exist");
-  assert(id < ecs->comp_count && "Component does not exist");
-
-  size_t size = ecs->components[id].size;
-  Component alloc = MemPushBack((void **)&ecs->components[id].list,
-                                ecs->components[id].alloc, e, data, size);
-  ecs->components[id].alloc = alloc;
-  ecs->entities[e].signature |= (1ULL << id);
-}
-
-void *EcsGetComponent(ECS *ecs, Entity e, Component id) {
-  if (!EcsHasComponent(ecs, e, id))
+  if (MapCount(ecs->components.byName) >= 64)
     return NULL;
 
-  return (uint8_t *)ecs->components[id].list + e * ecs->components[id].size;
+  Component tmp = {ListCount(ecs->components.byId), name, size, dtor};
+  ListPush(ecs->components.byId, &tmp);
+
+  MapPut(ecs->components.byName, name, (void *)(uintptr_t)(tmp.id + 1));
+  return ListGet(ecs->components.byId, tmp.id);
 }
 
-void EcsRemoveComponent(ECS *ecs, Entity e, Component id) {
-  if (!EcsHasComponent(ecs, e, id))
-    return;
-
-  size_t size = ecs->components[id].size;
-  void *dest = (uint8_t *)ecs->components[id].list + e * size;
-  if (ecs->components[id].dtor)
-    ecs->components[id].dtor(dest);
-  memset(dest, 0, size);
-  ecs->entities[e].signature &= ~(1ULL << id);
+Component *EcsFindComponent(ECS *ecs, char *name) {
+  void *v = MapGet(ecs->components.byName, name);
+  if (v == NULL)
+    return NULL;
+  uint16_t id = (uint16_t)((uintptr_t)v - 1);
+  return ListGet(ecs->components.byId, id);
 }
 
-bool EcsHasComponent(ECS *ecs, Entity e, Component id) {
-  assert(e < MaxEntities && "Invalid entity");
-  assert(id < 64 && "Invalid component");
+static void EcsMoveEntity(ECS *ecs, Entity e, Archetype *dest, Component *nc,
+                          void *data) {
+  EntityData *ed = &ecs->entities[e];
+  Archetype *src = ed->location.archetype;
+  uint16_t srci = ed->location.index;
+
+  Signature s = src->signature & dest->signature;
+  while (s) {
+    uint16_t id = __builtin_ctzll(s);
+    s &= s - 1;
+    uint16_t srcc = __builtin_popcountll(src->signature & ((1ULL << id) - 1ULL));
+    uint16_t destc = __builtin_popcountll(dest->signature & ((1ULL << id) - 1ULL));
+    void *cdata = ListGet(src->components[srcc], srci);
+    ListPush(dest->components[destc], cdata);
+    ListPop(src->components[srcc], srci);
+  }
+
+  if (nc != NULL) {
+    uint16_t destc = __builtin_popcountll(dest->signature & ((1ULL << nc->id) - 1ULL));
+    ListPush(dest->components[destc], data);
+  }
+
+  ListPop(src->entities, srci);
+  ListPush(dest->entities, &e);
+  ed->location.archetype = dest;
+  ed->location.index = ListCount(dest->entities) - 1;
+
+  if (srci < ListCount(src->entities)) {
+    Entity moved = *(Entity *)ListGet(src->entities, srci);
+    EntityData *med = &ecs->entities[moved];
+    med->location.index = srci;
+  }
+}
+
+void EcsAddComponent(ECS *ecs, Entity e, char *name, void *data) {
   assert(e < ecs->entity_count && "Entity does not exist");
-  assert(id < ecs->comp_count && "Component does not exist");
 
-  if ((ecs->entities[e].signature & (1ULL << id)) == 0)
-    return false;
-  return true;
+  Component *c = EcsFindComponent(ecs, name);
+  assert(c != NULL && "Component does not exist");
+
+  Archetype *src = ecs->entities[e].location.archetype;
+  assert((src->signature & (1ULL << c->id)) == 0 && "Entity already has this component");
+
+  Signature sig = src->signature | (1ULL << c->id);
+  Archetype *dest = EcsGetOrCreateArchetype(ecs, sig);
+  EcsMoveEntity(ecs, e, dest, c, data);
+}
+
+void EcsRemoveComponent(ECS *ecs, Entity e, char *name) {
+  assert(e < ecs->entity_count && "Entity does not exist");
+
+  Component *c = EcsFindComponent(ecs, name);
+  assert(c != NULL && "Component does not exist");
+
+  Archetype *src = ecs->entities[e].location.archetype;
+  assert((src->signature & (1ULL << c->id)) != 0 &&
+         "Entity does not have this component");
+
+  Signature sig = src->signature & ~(1ULL << c->id);
+  Archetype *dest = EcsGetOrCreateArchetype(ecs, sig);
+  EcsMoveEntity(ecs, e, dest, NULL, NULL);
+}
+
+void *EcsGetComponent(ECS *ecs, Entity e, char *name) {
+  assert(e < ecs->entity_count && "Entity does not exist");
+
+  Component *c = EcsFindComponent(ecs, name);
+  assert(c != NULL && "Component does not exist");
+
+  Archetype *src = ecs->entities[e].location.archetype;
+  uint16_t index = ecs->entities[e].location.index;
+  // printf("Entity: %d, Component: %s\n", e, name);
+  assert((src->signature & (1ULL << c->id)) && "Entity does not have this component");
+
+  uint16_t ci = __builtin_popcountll(src->signature & ((1ULL << c->id) - 1ULL));
+  return ListGet(src->components[ci], index);
+}
+
+void *EcsGetComponentOrDefault(ECS *ecs, Entity e, char *name, void *data) {
+  assert(e < ecs->entity_count && "Entity does not exist");
+
+  Component *c = EcsFindComponent(ecs, name);
+  assert(c != NULL && "Component does not exist");
+
+  Archetype *src = ecs->entities[e].location.archetype;
+  uint16_t index = ecs->entities[e].location.index;
+  if ((src->signature & (1ULL << c->id)) == 0) {
+    Signature sig = src->signature | (1ULL << c->id);
+    Archetype *dest = EcsGetOrCreateArchetype(ecs, sig);
+    EcsMoveEntity(ecs, e, dest, c, data);
+    src = ecs->entities[e].location.archetype;
+    index = ecs->entities[e].location.index;
+  }
+
+  uint16_t ci = __builtin_popcountll(src->signature & ((1ULL << c->id) - 1ULL));
+  return ListGet(src->components[ci], index);
+}
+
+void *EcsGetComponentOrNull(ECS *ecs, Entity e, char *name) {
+  assert(e < ecs->entity_count && "Entity does not exist");
+
+  Component *c = EcsFindComponent(ecs, name);
+  assert(c != NULL && "Component does not exist");
+
+  Archetype *src = ecs->entities[e].location.archetype;
+  uint16_t index = ecs->entities[e].location.index;
+  if ((src->signature & (1ULL << c->id)) == 0)
+    return NULL;
+
+  uint16_t ci = __builtin_popcountll(src->signature & ((1ULL << c->id) - 1ULL));
+  return ListGet(src->components[ci], index);
+}
+
+bool EcsHasComponent(ECS *ecs, Entity e, char *name) {
+  assert(e < ecs->entity_count && "Entity does not exist");
+
+  Component *c = EcsFindComponent(ecs, name);
+  assert(c != NULL && "Component does not exist");
+
+  Archetype *src = ecs->entities[e].location.archetype;
+  Signature mask = (1ULL << c->id);
+  return (src->signature & mask) == mask;
 }
 
 bool EcsHasComponents(ECS *ecs, Entity e, Signature mask) {
-  assert(e < MaxEntities && "Invalid entity");
   assert(e < ecs->entity_count && "Entity does not exist");
 
-  return (ecs->entities[e].signature & mask) == mask;
-}
-
-Component EcsComponentID(ECS *ecs, char *name) {
-  Component a = 0, b = ecs->comp_count - 1;
-  while (a <= b) {
-    Component k = (a + b) / 2;
-    int c = strcmp(ecs->search[k].name, name);
-    if (c == 0)
-      return ecs->search[k].id;
-
-    if (c > 0)
-      b = k - 1;
-    else
-      a = k + 1;
-  }
-  return InvalidID;
+  Archetype *src = ecs->entities[e].location.archetype;
+  return (src->signature & mask) == mask;
 }
 
 // ########### //
 //  SIGNATURE  //
 // ########### //
 
-size_t split(char *str, char **out, size_t max) {
-  size_t count = 0;
-  char *tok = strtok(str, ",");
-
-  while (tok && count < max) {
-    while (isspace((unsigned char)*tok))
-      tok++;
-
-    char *end = tok + strlen(tok) - 1;
-    while (end > tok && isspace((unsigned char)*end)) {
-      *end-- = '\0';
-    }
-
-    out[count++] = tok;
-    tok = strtok(NULL, ",");
-  }
-
-  return count;
-}
-
 Signature EcsSignatureImpl(ECS *ecs, const char *str) {
-  Signature mask = 0;
-
   char buffer[256];
-  strncpy(buffer, str, sizeof(buffer));
+  strncpy(buffer, str, sizeof(buffer) - 1);
   buffer[sizeof(buffer) - 1] = '\0';
 
-  char *components[8];
-  size_t n = split(buffer, components, 8);
-  for (size_t i = 0; i < n; i++) {
-    Component cid = EcsComponentID(ecs, components[i]);
-    assert(cid < 64 && "Component not found"); // overflow signature bits
-    mask |= (1ULL << cid);
+  Signature mask = 0;
+  char *tok = strtok(buffer, ",");
+  while (tok != NULL) {
+    while (isspace((unsigned char)*tok))
+      tok++;
+    char *end = tok + strlen(tok) - 1;
+    while (end > tok && isspace((unsigned char)*end))
+      *end-- = '\0';
+
+    Component *c = EcsFindComponent(ecs, tok);
+    assert(c != NULL && "Component not found");
+    mask |= 1ULL << c->id;
+
+    tok = strtok(NULL, ",");
   }
   return mask;
 }
@@ -420,29 +505,17 @@ void EcsAddSystem(ECS *ecs, Script s, EcsPhase phase, Signature mask) {
     return;
 
   System sys = {s, mask};
-  EcsID alloc =
-      MemPushBack((void **)&ecs->systems[phase].list, ecs->systems[phase].alloc,
-                  ecs->systems[phase].size, &sys, sizeof(System));
-  if (alloc == InvalidID)
-    return;
-
-  ecs->systems[phase].alloc = alloc;
-  ecs->systems[phase].size++;
+  ListPush(ecs->systems[phase], &sys);
 }
 
 void EcsRunSystems(ECS *ecs, EcsPhase phase) {
-  size_t len = ecs->systems[phase].size;
-  System *list = ecs->systems[phase].list;
-  if (!list)
-    return;
-
-  for (size_t s = 0; s < len; s++) {
+  for (int i = 0; i < ListCount(ecs->systems[phase]); i++) {
+    System *s = ListGet(ecs->systems[phase], i);
     for (Entity e = 0; e < ecs->entity_count; e++) {
-      if (EcsHasComponents(ecs, e, list[s].mask) && EntityIsActive(ecs, e))
-        list[s].run(ecs, e);
+      if (EntityIsActive(ecs, e) && EcsHasComponents(ecs, e, s->mask))
+        s->run(ecs, e);
     }
   }
-  return;
 }
 
 // ######## //

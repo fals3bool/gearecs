@@ -1,3 +1,4 @@
+#include "ecs/component.h"
 #include <gearecs/world.h>
 
 #ifdef PLATFORM_WEB
@@ -16,8 +17,9 @@ ECS *EcsWorld(void) {
   Component(ecs, Hierarchy);
   Component(ecs, Camera);
   Component(ecs, Sprite);
-  ComponentDynamic(ecs, Collider, ColliderDestructor);
   Component(ecs, CollisionListener);
+  Component *collider = Component(ecs, Collider);
+  collider->dtor = ColliderDestructor;
   Component(ecs, RigidBody);
 
   Camera3D camera = {0};

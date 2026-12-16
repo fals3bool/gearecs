@@ -24,6 +24,29 @@
 
 #include <ecs/entity.h>
 
+typedef struct Archetype Archetype;
+
+/**
+ * Entity metadata and state management component.
+ *
+ * Provides entity tagging, activity/visibility control, rendering layer, and
+ * component signature information for entity management and system filtering.
+ *
+ * @see EntitySetActive() to control activity state
+ * @see EntitySetVisible() to control visibility state
+ * @see EntityFindByTag() to find entities by tag
+ */
+typedef struct {
+  char *tag;     ///< Entity identifier string for lookup and debugging
+  bool active;   ///< Whether entity participates in Update systems
+  bool visible;  ///< Whether entity participates in Render systems
+  uint8_t layer; ///< Layer used for rendering and collisions
+  struct {
+    Archetype *archetype;
+    uint16_t index;
+  } location;
+} EntityData;
+
 #include <stddef.h>
 
 /**
@@ -40,20 +63,14 @@
  */
 typedef struct Registry ECS;
 
-void EcsLogStatus(ECS *ecs);
+typedef struct {
+  uint16_t id;
+  const char *name;
+  size_t size;
+  void (*dtor)(void *);
+} Component;
 
-/**
- * Components define entities by storing data that represents specific aspects.
- *
- * A component represents one aspect of an entity (position, velocity, health,
- * etc.). Components are stored in dynamic arrays that grow as entities are
- * added.
- *
- * @see Component() for registration
- * @see AddComponent() to attach component to entities
- * @see RemoveComponent() to remove component from entities
- */
-typedef EcsID Component;
+void EcsLogStatus(ECS *ecs);
 
 /**
  * Script function type for entity-specific logic execution.
@@ -290,21 +307,6 @@ bool EntityIsVisible(ECS *ecs, Entity e);
 #define Component(ecs, C) EcsComponent(ecs, #C, sizeof(C), NULL)
 
 /**
- * Registers a new component with destructor function for component cleanup.
- *
- * Useful for components that allocate dynamic memory or need cleanup.
- *
- * @param ecs Registry containing the component
- * @param C Component type name
- * @param dtor Destructor function pointer
- *
- * @note When creating a cleanup function, never free the component itself
- *
- * Example: ComponentDynamic(world, TextureData, freeTexture);
- */
-#define ComponentDynamic(ecs, C, dtor) EcsComponent(ecs, #C, sizeof(C), dtor)
-
-/**
  * Adds a component to an entity with initialization values.
  *
  * Creates and initializes a component instance for the specified entity.
@@ -317,10 +319,10 @@ bool EntityIsVisible(ECS *ecs, Entity e);
  *
  * Example: AddComponent(world, player, Position, {10.0f, 20.0f});
  */
-#define AddComponent(ecs, entity, C, ...)                                      \
-  do {                                                                         \
-    C _tmp = __VA_ARGS__;                                                      \
-    EcsAddComponent(ecs, entity, EcsComponentID(ecs, #C), &_tmp);              \
+#define AddComponent(ecs, entity, C, ...)                                                \
+  do {                                                                                   \
+    C _tmp = __VA_ARGS__;                                                                \
+    EcsAddComponent(ecs, entity, #C, &_tmp);                                             \
   } while (0)
 
 /**
@@ -336,8 +338,12 @@ bool EntityIsVisible(ECS *ecs, Entity e);
  *
  * Example: Position *pos = GetComponent(world, player, Position);
  */
-#define GetComponent(ecs, entity, C)                                           \
-  (C *)EcsGetComponent(ecs, entity, EcsComponentID(ecs, #C))
+#define GetComponent(ecs, entity, C) (C *)EcsGetComponent(ecs, entity, #C)
+
+#define GetComponentOrDefault(ecs, entity, C, ...)                                       \
+  EcsGetComponentOrDefault(ecs, entity, #C, &(C)__VA_ARGS__)
+
+#define GetComponentOrNull(ecs, entity, C) (C *)EcsGetComponentOrNull(ecs, entity, #C)
 
 /**
  * Removes a component from an entity.
@@ -351,17 +357,7 @@ bool EntityIsVisible(ECS *ecs, Entity e);
  *
  * @see ComponentDynamic() for components with destructors
  */
-#define RemoveComponent(ecs, entity, C)                                        \
-  EcsRemoveComponent(ecs, entity, EcsComponentID(ecs, #C))
-
-/**
- * Gets the component ID of a specific component.
- *
- * @param ecs Registry to query
- * @param C Component type name
- * @return Component ID: EcsID
- */
-#define ComponentID(ecs, C) EcsComponentID(ecs, #C)
+#define RemoveComponent(ecs, entity, C) EcsRemoveComponent(ecs, entity, #C)
 
 /**
  * Registers a component type manually.
@@ -376,7 +372,9 @@ bool EntityIsVisible(ECS *ecs, Entity e);
  * @param dtor A destructor function
  * @return Component ID: EcsID
  */
-Component EcsComponent(ECS *ecs, char *name, size_t size, void (*dtor)(void *));
+Component *EcsComponent(ECS *ecs, char *name, size_t size, void (*dtor)(void *));
+
+Component *EcsFindComponent(ECS *ecs, char *name);
 
 /**
  * Adds component data to an entity using raw data pointer.
@@ -389,7 +387,7 @@ Component EcsComponent(ECS *ecs, char *name, size_t size, void (*dtor)(void *));
  * @param id Component ID from EcsRegisterComponent()
  * @param data Pointer to component data to copy
  */
-void EcsAddComponent(ECS *ecs, Entity e, Component id, void *data);
+void EcsAddComponent(ECS *ecs, Entity e, char *name, void *data);
 
 /**
  * Removes a component from an entity using component ID.
@@ -401,7 +399,7 @@ void EcsAddComponent(ECS *ecs, Entity e, Component id, void *data);
  * @param e Entity to remove component from
  * @param id Component ID to remove
  */
-void EcsRemoveComponent(ECS *ecs, Entity e, Component id);
+void EcsRemoveComponent(ECS *ecs, Entity e, char *name);
 
 /**
  * Gets component data from an entity using component ID.
@@ -414,7 +412,11 @@ void EcsRemoveComponent(ECS *ecs, Entity e, Component id);
  * @param id Component ID to retrieve
  * @return Pointer to component data, or NULL if not found
  */
-void *EcsGetComponent(ECS *ecs, Entity e, Component id);
+void *EcsGetComponent(ECS *ecs, Entity e, char *name);
+
+void *EcsGetComponentOrDefault(ECS *ecs, Entity e, char *name, void *data);
+
+void *EcsGetComponentOrNull(ECS *ecs, Entity e, char *name);
 
 /**
  * @brief Checks if an entity has the specified component.
@@ -426,7 +428,7 @@ void *EcsGetComponent(ECS *ecs, Entity e, Component id);
  * @param id Component ID
  * @return true if entity has the component, false otherwise.
  */
-bool EcsHasComponent(ECS *ecs, Entity e, Component id);
+bool EcsHasComponent(ECS *ecs, Entity e, char *name);
 
 /**
  * @brief Checks if an entity has all components specified in a signature.
@@ -440,18 +442,6 @@ bool EcsHasComponent(ECS *ecs, Entity e, Component id);
  * @return true if entity has all components, false otherwise
  */
 bool EcsHasComponents(ECS *ecs, Entity e, Signature mask);
-
-/**
- * Finds component ID by component name.
- *
- * Performs binary search through registered components. Returns an invalid id
- * if not found. Be carefull before using it.
- *
- * @param ecs Registry to search
- * @param name Component type name to find
- * @return Component ID, or invalid ID if not found.
- */
-Component EcsComponentID(ECS *ecs, char *name);
 
 // ######### //
 //  SYSTEMS  //
@@ -541,7 +531,7 @@ Signature EcsSignatureImpl(ECS *ecs, const char *str);
  * @see EcsRunSystems()
  * @see EcsAddSystem() to manually add a system with more than 8 components.
  */
-#define System(ecs, script, layer, ...)                                        \
+#define System(ecs, script, layer, ...)                                                  \
   EcsAddSystem(ecs, script, layer, EcsSignature(ecs, __VA_ARGS__))
 
 /**
