@@ -17,7 +17,6 @@ ECS *EcsWorld(void) {
   Component(ecs, Hierarchy);
   Component(ecs, Camera);
   Component(ecs, Sprite);
-  Component(ecs, CollisionListener);
   Component *collider = Component(ecs, Collider);
   collider->dtor = ColliderDestructor;
   Component(ecs, RigidBody);

@@ -76,10 +76,9 @@ int main(void) {
   float s = 1.f;
   Vector3 cube[8] = {{-s, -s, -s}, {-s, -s, s}, {s, -s, -s}, {s, -s, s},
                      {-s, s, -s},  {-s, s, s},  {s, s, -s},  {s, s, s}};
-  AddComponent(ecs, A, Collider, ColliderConvex(cube, 8, true));
+  AddComponent(ecs, A, Collider, ColliderConvex(cube, 8, true, OnHit));
   AddComponent(ecs, A, Transform, TransformOrigin);
   AddComponent(ecs, A, RotationSpeed, RA);
-  AddComponent(ecs, A, CollisionListener, {OnHit});
   RigidBody rbA = RigidBodyDynamic(300, 1.5f);
   rbA.gravity = false;
   AddComponent(ecs, A, RigidBody, rbA);
@@ -88,7 +87,7 @@ int main(void) {
   EntitySetLayer(ecs, A, "player");
 
   Entity B = EcsEntity(ecs, "B");
-  AddComponent(ecs, B, Collider, ColliderBox(2, 2, 2, true));
+  AddComponent(ecs, B, Collider, ColliderBox(2, 4, 2, true, NULL));
   AddComponent(ecs, B, Transform, TransformPosition(5, 0, 5));
   AddComponent(ecs, B, RotationSpeed, RB);
   RigidBody rbB = RigidBodyDynamic(200, 1.5f);
@@ -98,7 +97,7 @@ int main(void) {
   EntitySetLayer(ecs, B, "box1");
 
   Entity C = EcsEntity(ecs, "C");
-  AddComponent(ecs, C, Collider, ColliderBox(2, 2, 2, true));
+  AddComponent(ecs, C, Collider, ColliderBox(2, 2, 2, true, NULL));
   AddComponent(ecs, C, Transform, TransformPosition(-5, 0, 5));
   AddComponent(ecs, C, RotationSpeed, RC);
   AddComponent(ecs, C, RigidBody, RigidBodyStatic);
@@ -106,7 +105,7 @@ int main(void) {
   EntitySetLayer(ecs, C, "box2");
 
   Entity D = EcsEntity(ecs, "D");
-  AddComponent(ecs, D, Collider, ColliderCapsule(0.5f, 1, true));
+  AddComponent(ecs, D, Collider, ColliderCapsule(0.5f, 1, true, NULL));
   AddComponent(ecs, D, Transform, TransformPosition(-5, 0, -5));
   AddComponent(ecs, D, RotationSpeed, RD);
   AddComponent(ecs, D, RigidBody, RigidBodyStatic);
@@ -114,7 +113,7 @@ int main(void) {
   EntitySetLayer(ecs, D, "box3");
 
   Entity E = EcsEntity(ecs, "E");
-  AddComponent(ecs, E, Collider, ColliderSphere(2, true));
+  AddComponent(ecs, E, Collider, ColliderSphere(2, true, NULL));
   AddComponent(ecs, E, Transform, TransformPosition(5, 0, -5));
   AddComponent(ecs, E, RotationSpeed, RE);
   AddComponent(ecs, E, RigidBody, RigidBodyStatic);

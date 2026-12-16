@@ -119,84 +119,6 @@ typedef struct {
 } ConvexShape;
 
 /**
- * @brief 3D Collider
- *
- * Uses shapes to store geometric data, which is heap-allocated.
- *
- * Supports both solid (block movement) and trigger colliders
- * (detect overlap without blocking).
- * Collision filtering is handled through entity layers managed
- * by the registry.
- */
-typedef struct {
-  ColliderShape type; ///< shape type
-  void *shape;        ///< Shape data
-  bool solid;         ///< Whether the collider blocks movement or acts as a trigger.
-  bool overlap;       ///< Collision overlap flag
-} Collider;
-
-/**
- * @brief Creates a box collider.
- *
- * @param width Width along the X axis
- * @param height Height along the Y axis
- * @param length Length along the Z axis
- * @param solid Whether the collider is solid or acts as a trigger
- * @return A box Collider instance
- *
- * @see ColliderDestructor()
- */
-Collider ColliderBox(float width, float height, float length, bool solid);
-
-/**
- * @brief Creates a capsule collider.
- *
- * @param radius Radius of the capsule
- * @param height Height of the cylindrical section
- * @param solid Whether the collider is solid or acts as a trigger
- * @return A capsule Collider instance
- *
- * @see ColliderDestructor()
- */
-Collider ColliderCapsule(float radius, float height, bool solid);
-
-/**
- * @brief Creates a sphere collider.
- *
- * @param radius Radius of the sphere
- * @param solid Whether the collider is solid or acts as a trigger
- * @return A sphere Collider instance
- *
- * @see ColliderDestructor()
- */
-Collider ColliderSphere(float radius, bool solid);
-
-/**
- * @brief Creates a convex hull collider from a vertex array.
- *
- * The vertex array is copied internally; the caller retains ownership
- * of the original data.
- *
- * @param model Array of vertices defining the convex hull
- * @param vertices Number of vertices (max 255)
- * @param solid Whether the collider is solid or acts as a trigger
- * @return A convex hull Collider instance
- *
- * @see ColliderDestructor()
- */
-Collider ColliderConvex(Vector3 *model, uint8_t vertices, bool solid);
-
-/**
- * @brief Destructor for Collider component.
- *
- * Automatically frees collider's shape when collider is removed
- * or entity is destroyed. Registered with ComponentDynamic().
- *
- * @param ptr Pointer to Collider instance
- */
-void ColliderDestructor(void *ptr);
-
-/**
  * @brief Collision data.
  *
  * Contains information about collision normal and penetration depth
@@ -230,14 +152,86 @@ typedef struct {
 typedef void (*CollisionHandler)(ECS *, CollisionEvent *);
 
 /**
- * @brief Component for receiving collision events.
+ * @brief 3D Collider
+ *
+ * Uses shapes to store geometric data, which is heap-allocated.
+ *
+ * Supports both solid (block movement) and trigger colliders
+ * (detect overlap without blocking).
+ * Collision filtering is handled through entity layers managed
+ * by the registry.
  */
 typedef struct {
-  // CollisionHandler OnCollisionEnter;  ///< TODO: Collision start handler
-  // CollisionHandler OnCollisionStay;   ///< TODO: Collision continue handler
-  // CollisionHandler OnCollisionExit;   ///< TODO: Collision end handler
-  CollisionHandler OnCollision; ///< Current collision handler
-} CollisionListener;
+  ColliderShape type; ///< shape type
+  void *shape;        ///< Shape data
+  bool solid;         ///< Whether the collider blocks movement or acts as a trigger.
+  bool overlap;       ///< Collision overlap flag
+  CollisionHandler OnCollision; ///< On collision event handler
+} Collider;
+
+/**
+ * @brief Creates a box collider.
+ *
+ * @param width Width along the X axis
+ * @param height Height along the Y axis
+ * @param length Length along the Z axis
+ * @param solid Whether the collider is solid or acts as a trigger
+ * @return A box Collider instance
+ *
+ * @see ColliderDestructor()
+ */
+Collider ColliderBox(float width, float height, float length, bool solid,
+                     CollisionHandler handler);
+
+/**
+ * @brief Creates a capsule collider.
+ *
+ * @param radius Radius of the capsule
+ * @param height Height of the cylindrical section
+ * @param solid Whether the collider is solid or acts as a trigger
+ * @return A capsule Collider instance
+ *
+ * @see ColliderDestructor()
+ */
+Collider ColliderCapsule(float radius, float height, bool solid,
+                         CollisionHandler handler);
+
+/**
+ * @brief Creates a sphere collider.
+ *
+ * @param radius Radius of the sphere
+ * @param solid Whether the collider is solid or acts as a trigger
+ * @return A sphere Collider instance
+ *
+ * @see ColliderDestructor()
+ */
+Collider ColliderSphere(float radius, bool solid, CollisionHandler handler);
+
+/**
+ * @brief Creates a convex hull collider from a vertex array.
+ *
+ * The vertex array is copied internally; the caller retains ownership
+ * of the original data.
+ *
+ * @param model Array of vertices defining the convex hull
+ * @param vertices Number of vertices (max 255)
+ * @param solid Whether the collider is solid or acts as a trigger
+ * @return A convex hull Collider instance
+ *
+ * @see ColliderDestructor()
+ */
+Collider ColliderConvex(Vector3 *model, uint8_t vertices, bool solid,
+                        CollisionHandler handler);
+
+/**
+ * @brief Destructor for Collider component.
+ *
+ * Automatically frees collider's shape when collider is removed
+ * or entity is destroyed. Registered with ComponentDynamic().
+ *
+ * @param ptr Pointer to Collider instance
+ */
+void ColliderDestructor(void *ptr);
 
 // ############ //
 //  RIGID BODY  //

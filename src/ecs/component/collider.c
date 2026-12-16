@@ -3,7 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-Collider ColliderBox(float width, float height, float length, bool solid) {
+Collider ColliderBox(float width, float height, float length, bool solid,
+                     CollisionHandler handler) {
   Collider c = {0};
   BoxShape shape = {{0, 0, 0}, width, height, length};
 
@@ -12,10 +13,12 @@ Collider ColliderBox(float width, float height, float length, bool solid) {
   memcpy(c.shape, &shape, sizeof(BoxShape));
 
   c.solid = solid;
+  c.OnCollision = handler;
   return c;
 }
 
-Collider ColliderCapsule(float radius, float height, bool solid) {
+Collider ColliderCapsule(float radius, float height, bool solid,
+                         CollisionHandler handler) {
   Collider c = {0};
   float h = height * 0.5f;
   CapsuleShape shape = {{0, h, 0}, {0, -h, 0}, radius, height};
@@ -25,10 +28,11 @@ Collider ColliderCapsule(float radius, float height, bool solid) {
   memcpy(c.shape, &shape, sizeof(CapsuleShape));
 
   c.solid = solid;
+  c.OnCollision = handler;
   return c;
 }
 
-Collider ColliderSphere(float radius, bool solid) {
+Collider ColliderSphere(float radius, bool solid, CollisionHandler handler) {
   Collider c = {0};
   SphereShape shape = {{0, 0, 0}, radius};
 
@@ -37,10 +41,12 @@ Collider ColliderSphere(float radius, bool solid) {
   memcpy(c.shape, &shape, sizeof(SphereShape));
 
   c.solid = solid;
+  c.OnCollision = handler;
   return c;
 }
 
-Collider ColliderConvex(Vector3 *model, uint8_t vertices, bool solid) {
+Collider ColliderConvex(Vector3 *model, uint8_t vertices, bool solid,
+                        CollisionHandler handler) {
   Collider c = {0};
   ConvexShape shape = {0};
 
@@ -55,6 +61,7 @@ Collider ColliderConvex(Vector3 *model, uint8_t vertices, bool solid) {
   memcpy(c.shape, &shape, sizeof(ConvexShape));
 
   c.solid = solid;
+  c.OnCollision = handler;
   return c;
 }
 

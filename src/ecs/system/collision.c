@@ -396,25 +396,24 @@ void ResolveCollision(Collision *input, Transform *ta, RigidBody *ra, Transform 
     rb->speed = Vector3Add(rb->speed, Vector3Scale(impulse, invmassB));
 }
 
-void HandleCollisionEvents(ECS *ecs, Entity self, Entity other, Collision *collision) {
-  CollisionListener *listener_a = GetComponent(ecs, self, CollisionListener);
-  if (listener_a) {
+void HandleCollisionEvents(ECS *ecs, Entity self, Collider *ca, Entity other,
+                           Collider *cb, Collision *collision) {
+  if (ca->OnCollision != NULL) {
     CollisionEvent event = {self, other, *collision};
-    listener_a->OnCollision(ecs, &event);
+    ca->OnCollision(ecs, &event);
   }
 
-  CollisionListener *listener_b = GetComponent(ecs, other, CollisionListener);
-  if (listener_b) {
+  if (cb->OnCollision != NULL) {
     CollisionEvent event = {
         other, self, {Vector3Negate(collision->normal), collision->distance}};
-    listener_b->OnCollision(ecs, &event);
+    cb->OnCollision(ecs, &event);
   }
 }
 
 void CollisionSystem(ECS *ecs, Entity self) {
   Transform *ta = GetComponent(ecs, self, Transform);
   Collider *ca = GetComponent(ecs, self, Collider);
-  RigidBody *ra = GetComponent(ecs, self, RigidBody);
+  RigidBody *ra = GetComponentOrNull(ecs, self, RigidBody);
   uint8_t la = EcsEntityData(ecs, self)->layer;
 
   Signature mask = EcsSignature(ecs, Transform, Collider);
@@ -426,7 +425,7 @@ void CollisionSystem(ECS *ecs, Entity self) {
 
     Transform *tb = GetComponent(ecs, other, Transform);
     Collider *cb = GetComponent(ecs, other, Collider);
-    RigidBody *rb = GetComponent(ecs, other, RigidBody);
+    RigidBody *rb = GetComponentOrNull(ecs, other, RigidBody);
     uint8_t lb = EcsEntityData(ecs, other)->layer;
 
     Collision collision;
@@ -439,7 +438,7 @@ void CollisionSystem(ECS *ecs, Entity self) {
 
     if (overlap) {
       collision = EPA(ca, cb, &s);
-      HandleCollisionEvents(ecs, self, other, &collision);
+      HandleCollisionEvents(ecs, self, ca, other, cb, &collision);
       ResolveCollision(&collision, ta, ra, tb, rb);
     }
   }

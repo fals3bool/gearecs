@@ -1,4 +1,3 @@
-#include "raylib.h"
 #include <gearecs.h>
 
 void MoveScript(ECS *ecs, Entity self) {
@@ -31,7 +30,7 @@ int main(void) {
   // Player entity
   Entity player = EcsEntity(world, "Player");
   AddComponent(world, player, Transform, TransformOrigin);
-  AddComponent(world, player, Collider, ColliderBox(10, 10, 10, false));
+  AddComponent(world, player, Collider, ColliderBox(10, 10, 10, false, NULL));
   AddScript(world, player, MoveScript, EcsOnUpdate);
 
   // Optional (debug) system
