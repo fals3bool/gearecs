@@ -38,7 +38,8 @@ ECS *EcsWorld(void) {
   System(ecs, BehaviourRenderSystem, EcsOnRender, Behaviour);
   System(ecs, BehaviourGuiSystem, EcsOnGui, Behaviour);
 
-  System(ecs, HierarchyTransformSystem, EcsOnUpdate, Transform, Hierarchy);
+  System(ecs, HierarchyTransformSystem, EcsOnUpdate, Transform, LocalTransform,
+         Hierarchy);
   System(ecs, TransformColliderSystem, EcsOnUpdate, Transform, Collider);
   System(ecs, CollisionSystem, EcsOnUpdate, Transform, Collider);
 

@@ -21,7 +21,7 @@ void printHierarchy(ECS *ecs, Entity e) {
     HierarchyForEachChild(ecs, e, printID);
   }
 
-  Transform *t = GetComponent(ecs, e, Transform);
+  Transform *t = GetComponentOrNull(ecs, e, Transform);
   if (t)
     printf("Position: {%.2f, %.2f, %.2f}\n", t->translation.x, t->translation.y,
            t->translation.z);
@@ -39,7 +39,7 @@ int main(void) {
   SystemGlobal(ecs, printHierarchy, 0);
 
   // foreach Child: Child.position = Parent.position + Child.localPosition
-  System(ecs, HierarchyTransformSystem, 0, Transform, Hierarchy);
+  System(ecs, HierarchyTransformSystem, 0, Transform, Hierarchy, LocalTransform);
 
   Entity A = EcsEntity(ecs, "A");
   Entity B = EcsEntity(ecs, "B");

@@ -7,7 +7,7 @@ void HierarchyTransformSystem(ECS *ecs, Entity e) {
     return;
   Transform *t = GetComponent(ecs, e, Transform);
   LocalTransform *tl = GetComponent(ecs, e, LocalTransform);
-  Transform *tp = GetComponent(ecs, h->parent, Transform);
+  Transform *tp = GetComponentOrNull(ecs, h->parent, Transform);
   if (!tp)
     return;
   t->translation = Vector3Add(tp->translation, tl->translation);

@@ -3,13 +3,13 @@
 #include <assert.h>
 
 void HierarchyDetach(ECS *ecs, Entity e) {
-  Hierarchy *h = GetComponent(ecs, e, Hierarchy);
+  Hierarchy *h = GetComponentOrNull(ecs, e, Hierarchy);
   if (!h || h->parent == InvalidID)
     return;
 
   if (h->leftSibling == InvalidID) { // parent
     Hierarchy *parent = GetComponent(ecs, h->parent, Hierarchy);
-    assert(parent != NULL);
+    // assert(parent != NULL);
     parent->firstChild = h->rightSibling;
   } else { // left sibling
     Hierarchy *left = GetComponent(ecs, h->leftSibling, Hierarchy);
@@ -34,7 +34,7 @@ bool HierarchyAttach(ECS *ecs, Entity parent, Entity child) {
     if (p == child)
       return false;
 
-    Hierarchy *h = GetComponent(ecs, p, Hierarchy);
+    Hierarchy *h = GetComponentOrNull(ecs, p, Hierarchy);
     if (!h)
       break;
     p = h->parent;
@@ -42,15 +42,11 @@ bool HierarchyAttach(ECS *ecs, Entity parent, Entity child) {
 
   HierarchyDetach(ecs, child); // remove current parent
 
-  Component comp = ComponentID(ecs, Hierarchy);
+  Hierarchy *p = GetComponentOrDefault(ecs, parent, Hierarchy,
+                                       {InvalidID, InvalidID, InvalidID, InvalidID});
 
-  if (!EcsHasComponent(ecs, parent, comp))
-    AddComponent(ecs, parent, Hierarchy, {InvalidID, InvalidID, InvalidID, InvalidID});
-  Hierarchy *p = GetComponent(ecs, parent, Hierarchy);
-
-  if (!EcsHasComponent(ecs, child, comp))
-    AddComponent(ecs, child, Hierarchy, {InvalidID, InvalidID, InvalidID, InvalidID});
-  Hierarchy *c = GetComponent(ecs, child, Hierarchy);
+  Hierarchy *c = GetComponentOrDefault(ecs, child, Hierarchy,
+                                       {InvalidID, InvalidID, InvalidID, InvalidID});
 
   c->parent = parent;
   c->leftSibling = InvalidID;
